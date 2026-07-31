@@ -1,1 +1,215 @@
+const SHEET_CONFIG = {
+  "Surabaya": {
+    nopelHeader: "Kode Pelanggan",
+    nominalHeader: "Nominal Nota Belum Lunas"
+  },
+  "Banyumas": {
+    nopelHeader: "Kode Pelanggan",
+    nominalHeader: "Nominal Nota Belum Lunas"
+  },
+  "Klaten": {
+    nopelHeader: "Kode Pelanggan",
+    nominalHeader: "Nominal Nota Belum Lunas"
+  },
+  "Magelang": {
+    nopelHeader: "Kode Pelanggan",
+    nominalHeader: "Nominal Nota Belum Lunas"
+  },
+  "Pati": {
+    nopelHeader: "Kode Pelanggan",
+    nominalHeader: "Nominal Nota Belum Lunas"
+  },
+  "Tegal": {
+    nopelHeader: "Kode Pelanggan",
+    nominalHeader: "Nominal Nota Belum Lunas"
+  },
+  "Semarang": {
+    nopelHeader: "Kode Pelanggan",
+    nominalHeader: "Nominal Nota Belum Lunas"
+  }
+};
 
+const SOURCE_SHEET_NAME = "TOTAL TERUTANG";
+
+const NOT_FOUND_TEXT = "TIDAK ADA";
+
+function onEdit(e) {
+  if (!e || !e.range) return;
+  const sheet = e.range.getSheet();
+  const sheetName = sheet.getName();
+
+  if (SHEET_CONFIG[sheetName]) {
+    processSheet(sheetName);
+  }
+}
+
+function onFormSubmitTrigger(e) {
+  let sheetName = "";
+  if (e && e.range) {
+    sheetName = e.range.getSheet().getName();
+  }
+  
+  if (sheetName && SHEET_CONFIG[sheetName]) {
+    processSheet(sheetName);
+  } else {
+    processAllSheets();
+  }
+}
+
+function processAllSheets() {
+  for (const sheetName in SHEET_CONFIG) {
+    processSheet(sheetName);
+  }
+}
+
+function processSheet(targetSheetName) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const targetSheet = ss.getSheetByName(targetSheetName);
+  const sourceSheet = ss.getSheetByName(SOURCE_SHEET_NAME);
+
+  if (!targetSheet || !sourceSheet) return;
+
+  const config = SHEET_CONFIG[targetSheetName];
+
+  const sourceMap = buildSourceDataMap(sourceSheet);
+
+  const targetData = targetSheet.getDataRange().getValues();
+  if (targetData.length < 2) return;
+
+  const headers = targetData[0].map(h => String(h).trim());
+  const nopelColIndex = headers.indexOf(config.nopelHeader);
+  const nominalColIndex = headers.indexOf(config.nominalHeader);
+
+  if (nopelColIndex === -1 || nominalColIndex === -1) {
+    Logger.log(`Header tidak ditemukan pada sheet ${targetSheetName}`);
+    return;
+  }
+
+  const outputValues = [];
+  const outputNotes = [];
+
+  for (let i = 1; i < targetData.length; i++) {
+    const rawNopel = targetData[i][nopelColIndex];
+    const nopel = String(rawNopel).trim();
+
+    if (!nopel) {
+      outputValues.push([""]);
+      outputNotes.push([""]);
+      continue;
+    }
+
+    const customerRecords = sourceMap.get(nopel);
+
+    if (customerRecords && customerRecords.length > 0) {
+      const result = formatCustomerData(customerRecords);
+      outputValues.push([result.totalText]);
+      outputNotes.push([result.noteText]);
+    } else {
+      outputValues.push([NOT_FOUND_TEXT]);
+      outputNotes.push([""]);
+    }
+  }
+
+  const targetRange = targetSheet.getRange(2, nominalColIndex + 1, outputValues.length, 1);
+  targetRange.setValues(outputValues);
+  targetRange.setNotes(outputNotes);
+}
+
+function buildSourceDataMap(sourceSheet) {
+  const data = sourceSheet.getDataRange().getValues();
+  const sourceMap = new Map();
+
+  if (data.length < 2) return sourceMap;
+
+  const headers = data[0].map(h => String(h).trim());
+  const colNopel = headers.indexOf("No. Pelanggan");
+  const colNoInv = headers.indexOf("No. Inv");
+  const colTgl = headers.indexOf("Tgl");
+  const colTerutang = headers.indexOf("Terutang");
+
+  if (colNopel === -1 || colNoInv === -1 || colTgl === -1 || colTerutang === -1) {
+    Logger.log("Kolom wajib di sheet TOTAL TERUTANG tidak ditemukan/tidak sesuai!");
+    return sourceMap;
+  }
+
+  for (let i = 1; i < data.length; i++) {
+    const row = data[i];
+    const nopel = String(row[colNopel]).trim();
+    if (!nopel) continue;
+
+    const noInv = String(row[colNoInv]).trim();
+    const rawTgl = row[colTgl];
+    const terutangVal = parseFloat(row[colTerutang]) || 0;
+
+    const dateObj = parseDate(rawTgl);
+    const tglFormatted = formatDateStr(dateObj, rawTgl);
+
+    const record = {
+      noInv: noInv,
+      tglStr: tglFormatted,
+      dateObj: dateObj,
+      terutang: terutangVal
+    };
+
+    if (!sourceMap.has(nopel)) {
+      sourceMap.set(nopel, []);
+    }
+    sourceMap.get(nopel).push(record);
+  }
+
+  return sourceMap;
+}
+
+function formatCustomerData(records) {
+  records.sort((a, b) => a.dateObj - b.dateObj);
+
+  let lines = [];
+  let totalSum = 0;
+  let lastMonthKey = null;
+
+  records.forEach((rec) => {
+    totalSum += rec.terutang;
+
+    const currentMonthKey = rec.dateObj ? `${rec.dateObj.getFullYear()}-${rec.dateObj.getMonth() + 1}` : "LAINNYA";
+
+    if (lastMonthKey !== null && currentMonthKey !== lastMonthKey) {
+      lines.push(""); 
+    }
+    lastMonthKey = currentMonthKey;
+
+    const formattedTerutang = formatRupiah(rec.terutang);
+    lines.push(`${rec.noInv} ${rec.tglStr} ${formattedTerutang}`);
+  });
+
+  return {
+    totalText: formatRupiah(totalSum),
+    noteText: lines.join("\n")
+  };
+}
+
+function formatRupiah(num) {
+  return Math.round(num).toLocaleString('id-ID');
+}
+
+function parseDate(val) {
+  if (val instanceof Date) return val;
+  if (typeof val === 'string') {
+    const parts = val.split(/[\/\-]/);
+    if (parts.length === 3) {
+      if (parts[0].length === 4) {
+        return new Date(parts[0], parts[1] - 1, parts[2]);
+      } else {
+        return new Date(parts[2], parts[1] - 1, parts[0]);
+      }
+    }
+  }
+  return new Date(val);
+}
+
+function formatDateStr(dateObj, fallbackStr) {
+  if (!dateObj || isNaN(dateObj.getTime())) return String(fallbackStr);
+  const day = String(dateObj.getDate()).padStart(2, '0');
+  const month = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const year = dateObj.getFullYear();
+  return `${day}/${month}/${year}`;
+}
