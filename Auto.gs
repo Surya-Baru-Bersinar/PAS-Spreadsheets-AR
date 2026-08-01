@@ -85,6 +85,10 @@ function processSheet(targetSheetName) {
     return;
   }
 
+  const numRows = targetData.length - 1;
+  const nominalRange = targetSheet.getRange(2, nominalColIndex + 1, numRows, 1);
+  const existingNotes = nominalRange.getNotes();
+
   const outputValues = [];
   const outputNotes = [];
 
@@ -92,9 +96,20 @@ function processSheet(targetSheetName) {
     const rawNopel = targetData[i][nopelColIndex];
     const nopel = String(rawNopel).trim();
 
+    const currentNominalVal = targetData[i][nominalColIndex];
+    const currentNoteVal = existingNotes[i - 1][0];
+
     if (!nopel) {
       outputValues.push([""]);
       outputNotes.push([""]);
+      continue;
+    }
+
+    const isNominalEmpty = (currentNominalVal === "" || currentNominalVal === null || currentNominalVal === undefined);
+
+    if (!isNominalEmpty) {
+      outputValues.push([currentNominalVal]);
+      outputNotes.push([currentNoteVal]);
       continue;
     }
 
@@ -110,9 +125,8 @@ function processSheet(targetSheetName) {
     }
   }
 
-  const targetRange = targetSheet.getRange(2, nominalColIndex + 1, outputValues.length, 1);
-  targetRange.setValues(outputValues);
-  targetRange.setNotes(outputNotes);
+  nominalRange.setValues(outputValues);
+  nominalRange.setNotes(outputNotes);
 }
 
 function buildSourceDataMap(sourceSheet) {
