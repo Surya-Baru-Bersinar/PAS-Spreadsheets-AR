@@ -29,8 +29,7 @@ const SHEET_CONFIG = {
   }
 };
 
-const SOURCE_SHEET_NAME = "TOTAL TERUTANG";
-
+const SOURCE_SHEET_NAME = "DATA TERUTANG";
 const NOT_FOUND_TEXT = "TIDAK ADA";
 
 function onEdit(e) {
@@ -135,25 +134,37 @@ function buildSourceDataMap(sourceSheet) {
 
   if (data.length < 2) return sourceMap;
 
-  const headers = data[0].map(h => String(h).trim());
-  const colNopel = headers.indexOf("No. Pelanggan");
-  const colNoInv = headers.indexOf("No. Inv");
-  const colTgl = headers.indexOf("Tgl");
-  const colTerutang = headers.indexOf("Terutang");
+  let headerRowIndex = -1;
+  let colNopel = -1, colNoInv = -1, colTgl = -1, colTerutang = -1;
 
-  if (colNopel === -1 || colNoInv === -1 || colTgl === -1 || colTerutang === -1) {
-    Logger.log("Kolom wajib di sheet TOTAL TERUTANG tidak ditemukan/tidak sesuai!");
+  for (let r = 0; r < data.length; r++) {
+    const rowStr = data[r].map(h => String(h).trim());
+    const idxNopel = rowStr.indexOf("No. Pelanggan");
+    
+    if (idxNopel !== -1) {
+      headerRowIndex = r;
+      colNopel = idxNopel;
+      colNoInv = rowStr.indexOf("No. Invoice");
+      colTgl = rowStr.indexOf("Tanggal");
+      colTerutang = rowStr.indexOf("Total Terutang");
+      break;
+    }
+  }
+
+  if (headerRowIndex === -1 || colNopel === -1 || colNoInv === -1 || colTgl === -1 || colTerutang === -1) {
+    Logger.log("Kolom wajib di sheet DATA TERUTANG tidak ditemukan/tidak sesuai!");
     return sourceMap;
   }
 
-  for (let i = 1; i < data.length; i++) {
+  for (let i = headerRowIndex + 1; i < data.length; i++) {
     const row = data[i];
     const nopel = String(row[colNopel]).trim();
     if (!nopel) continue;
 
     const noInv = String(row[colNoInv]).trim();
     const rawTgl = row[colTgl];
-    const terutangVal = parseFloat(row[colTerutang]) || 0;
+    
+    const terutangVal = parseNumber(row[colTerutang]);
 
     const dateObj = parseDate(rawTgl);
     const tglFormatted = formatDateStr(dateObj, rawTgl);
@@ -199,6 +210,13 @@ function formatCustomerData(records) {
     totalText: formatRupiah(totalSum),
     noteText: lines.join("\n")
   };
+}
+
+function parseNumber(val) {
+  if (typeof val === 'number') return val;
+  if (!val) return 0;
+  const cleaned = String(val).replace(/[^0-9-]/g, '');
+  return parseFloat(cleaned) || 0;
 }
 
 function formatRupiah(num) {
